@@ -14,25 +14,26 @@
 
 #include <ReplayStorePhysicalOperator.hpp>
 
-#include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <utility>
 
-#include <DataTypes/Schema.hpp>
 #include <Interface/BufferRef/TupleBufferRef.hpp>
 #include <Interface/Record.hpp>
 #include <Interface/RecordBuffer.hpp>
 #include <Runtime/Execution/OperatorHandler.hpp>
 #include <Runtime/QueryTerminationType.hpp>
+#include <Runtime/TupleBuffer.hpp>
 #include <CompilationContext.hpp>
 #include <ErrorHandling.hpp>
 #include <ExecutionContext.hpp>
+#include <OperatorState.hpp>
 #include <PhysicalOperator.hpp>
 #include <PipelineExecutionContext.hpp>
 #include <ReplayStoreOperatorHandler.hpp>
 #include <function.hpp>
-#include <static.hpp>
+#include <val_arith.hpp>
 #include <val_ptr.hpp>
 
 namespace NES
@@ -43,11 +44,9 @@ namespace
 
 void setupHandlerProxy(OperatorHandler* handler, PipelineExecutionContext* pipelineCtx)
 {
-    if ((handler == nullptr) || (pipelineCtx == nullptr))
-    {
-        return;
-    }
-    handler->start(*pipelineCtx, 0);
+    PRECONDITION(handler != nullptr, "OperatorHandler must not be null");
+    PRECONDITION(pipelineCtx != nullptr, "PipelineExecutionContext must not be null");
+    handler->start(*pipelineCtx);
 }
 
 void stopHandlerProxy(OperatorHandler* handler, PipelineExecutionContext* pipelineCtx)
@@ -57,34 +56,28 @@ void stopHandlerProxy(OperatorHandler* handler, PipelineExecutionContext* pipeli
     handler->stop(QueryTerminationType::Graceful, *pipelineCtx);
 }
 
+void writeBufferProxy(TupleBuffer* buffer, OperatorHandler* handler)
+{
+    PRECONDITION(buffer != nullptr, "Expects a valid buffer");
+    PRECONDITION(handler != nullptr, "Expects a valid handler");
+    dynamic_cast<ReplayStoreOperatorHandler&>(*handler).writeBuffer(TupleBuffer(*buffer));
 }
 
-ReplayStorePhysicalOperator::ReplayStorePhysicalOperator(OperatorHandlerId handlerId, const Schema& inputSchema)
-    : handlerId(handlerId), inputSchema(inputSchema)
+}
+
+/// OperatorState subclass that holds the staging buffer for accumulating parsed records.
+class ReplayStoreState : public OperatorState
 {
-    fieldNames.reserve(this->inputSchema.getNumberOfFields());
-    fieldTypes.reserve(this->inputSchema.getNumberOfFields());
-    fieldSizes.reserve(this->inputSchema.getNumberOfFields());
-    fieldOffsets.reserve(this->inputSchema.getNumberOfFields());
-    uint32_t offset = 0;
-    for (const auto& f : this->inputSchema.getFields())
-    {
-        fieldNames.emplace_back(f.name);
-        fieldTypes.emplace_back(f.dataType);
-        uint32_t sz = 0;
-        switch (f.dataType.type)
-        {
-            case DataType::Type::VARSIZED:
-                sz = 0; /// TODO #11: Add Varsized Support
-                break;
-            default:
-                sz = f.dataType.getSizeInBytesWithoutNull();
-        }
-        fieldSizes.emplace_back(sz);
-        fieldOffsets.emplace_back(offset);
-        offset += sz;
-    }
-    rowWidth = offset;
+public:
+    explicit ReplayStoreState(const RecordBuffer& resultBuffer) : resultBuffer(resultBuffer) { }
+
+    nautilus::val<uint64_t> outputIndex = 0;
+    RecordBuffer resultBuffer;
+};
+
+ReplayStorePhysicalOperator::ReplayStorePhysicalOperator(OperatorHandlerId handlerId, std::shared_ptr<TupleBufferRef> bufferRef)
+    : handlerId(handlerId), bufferRef(std::move(bufferRef))
+{
 }
 
 void ReplayStorePhysicalOperator::setup(ExecutionContext& executionCtx, CompilationContext& compilationContext) const
@@ -102,61 +95,33 @@ void ReplayStorePhysicalOperator::open(ExecutionContext& executionCtx, RecordBuf
     {
         openChild(executionCtx, recordBuffer);
     }
-    auto handler = executionCtx.getGlobalOperatorHandler(handlerId);
-    nautilus::invoke(
-        +[](OperatorHandler* h, PipelineExecutionContext* pctx)
-        {
-            if (!h || !pctx)
-            {
-                return;
-            }
-            if (auto* store = dynamic_cast<ReplayStoreOperatorHandler*>(h))
-            {
-                store->ensureHeader(*pctx);
-            }
-        },
-        handler,
-        executionCtx.pipelineContext);
+    const RecordBuffer stagingBuffer{executionCtx.allocateBuffer()};
+    executionCtx.setLocalOperatorState(id, std::make_unique<ReplayStoreState>(stagingBuffer));
 }
 
-void ReplayStorePhysicalOperator::encodeAndAppend(Record& record, ExecutionContext& executionCtx) const
+void ReplayStorePhysicalOperator::writeStagingBuffer(ExecutionContext& executionCtx, ReplayStoreState& state) const
 {
-    auto handler = executionCtx.getGlobalOperatorHandler(handlerId);
-
-    /// Get a reusable row buffer from the handler.
-    auto bufferPtr = nautilus::invoke(
-        +[](OperatorHandler* h, uint32_t width) -> int8_t*
-        {
-            return dynamic_cast<ReplayStoreOperatorHandler*>(h)->getRowBuffer(width);
-        },
-        handler,
-        nautilus::val<uint32_t>(rowWidth));
-
-    /// Write each field into the buffer at its precomputed offset.
-    for (nautilus::static_val<size_t> i = 0; i < fieldNames.size(); ++i)
-    {
-        if (fieldSizes[i] == 0)
-        {
-            /// TODO #11: Add Varsized Support
-            continue;
-        }
-        const auto& vv = record.read(fieldNames[i]);
-        vv.writeToMemory(bufferPtr + nautilus::static_val<int32_t>(fieldOffsets[i]));
-    }
-
-    /// Commit the encoded row to the store.
-    nautilus::invoke(
-        +[](OperatorHandler* h, uint32_t len)
-        {
-            dynamic_cast<ReplayStoreOperatorHandler*>(h)->commitRow(len);
-        },
-        handler,
-        nautilus::val<uint32_t>(rowWidth));
+    state.resultBuffer.setNumRecords(state.outputIndex);
+    nautilus::invoke(writeBufferProxy, state.resultBuffer.getReference(), executionCtx.getGlobalOperatorHandler(handlerId));
 }
 
 void ReplayStorePhysicalOperator::execute(ExecutionContext& executionCtx, Record& record) const
 {
-    encodeAndAppend(record, executionCtx);
+    auto* const state = dynamic_cast<ReplayStoreState*>(executionCtx.getLocalState(id));
+
+    auto writeResult
+        = bufferRef->writeRecord(state->outputIndex, state->resultBuffer, record, executionCtx.pipelineMemoryProvider.bufferProvider);
+    /// A failed write means the staging buffer is full: hand it to the store and retry on a fresh buffer.
+    if (!writeResult.successful)
+    {
+        writeStagingBuffer(executionCtx, *state);
+        state->resultBuffer = RecordBuffer{executionCtx.allocateBuffer()};
+        state->outputIndex = uint64_t{0};
+        writeResult
+            = bufferRef->writeRecord(state->outputIndex, state->resultBuffer, record, executionCtx.pipelineMemoryProvider.bufferProvider);
+    }
+    state->outputIndex = state->outputIndex + writeResult.writtenRecords;
+
     if (child.has_value())
     {
         executeChild(executionCtx, record);
@@ -169,6 +134,7 @@ void ReplayStorePhysicalOperator::close(ExecutionContext& executionCtx, RecordBu
     {
         closeChild(executionCtx, recordBuffer);
     }
+    writeStagingBuffer(executionCtx, *dynamic_cast<ReplayStoreState*>(executionCtx.getLocalState(id)));
 }
 
 void ReplayStorePhysicalOperator::terminate(ExecutionContext& executionCtx) const
@@ -185,9 +151,9 @@ std::optional<PhysicalOperator> ReplayStorePhysicalOperator::getChild() const
     return child;
 }
 
-void ReplayStorePhysicalOperator::setChild(PhysicalOperator c)
+void ReplayStorePhysicalOperator::setChild(PhysicalOperator child)
 {
-    child = std::move(c);
+    this->child = std::move(child);
 }
 
 }

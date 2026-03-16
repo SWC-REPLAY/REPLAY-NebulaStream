@@ -14,13 +14,9 @@
 
 #pragma once
 
+#include <memory>
 #include <optional>
-#include <string>
-#include <vector>
 
-#include <cstdint>
-#include <DataTypes/DataType.hpp>
-#include <DataTypes/Schema.hpp>
 #include <Interface/BufferRef/TupleBufferRef.hpp>
 #include <Interface/Record.hpp>
 #include <Interface/RecordBuffer.hpp>
@@ -32,12 +28,15 @@
 namespace NES
 {
 
-/// Physical operator that serializes each input record to a binary row and appends it to a file via an operator handler.
-/// The record is then forwarded to its child unchanged.
+class ReplayStoreState;
+
+/// Physical operator that accumulates parsed records into a staging TupleBuffer
+/// and writes the buffer to a store via an operator handler.
+/// The record is forwarded to its child unchanged.
 class ReplayStorePhysicalOperator final : public PhysicalOperatorConcept
 {
 public:
-    ReplayStorePhysicalOperator(OperatorHandlerId handlerId, const Schema& inputSchema);
+    ReplayStorePhysicalOperator(OperatorHandlerId handlerId, std::shared_ptr<TupleBufferRef> bufferRef);
 
     void setup(ExecutionContext& executionCtx, CompilationContext& compilationContext) const override;
     void open(ExecutionContext& executionCtx, RecordBuffer& recordBuffer) const override;
@@ -49,16 +48,10 @@ public:
     void setChild(PhysicalOperator child) override;
 
 private:
-    void encodeAndAppend(Record& record, ExecutionContext& executionCtx) const;
+    void writeStagingBuffer(ExecutionContext& executionCtx, ReplayStoreState& state) const;
 
     OperatorHandlerId handlerId;
-    Schema inputSchema;
-    std::vector<std::string> fieldNames;
-    std::vector<DataType> fieldTypes;
-    std::vector<uint32_t> fieldSizes;
-    std::vector<uint32_t> fieldOffsets;
-    uint32_t rowWidth{0};
-
+    std::shared_ptr<TupleBufferRef> bufferRef;
     std::optional<PhysicalOperator> child;
 };
 
