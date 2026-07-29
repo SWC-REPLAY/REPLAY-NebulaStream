@@ -37,18 +37,19 @@
 namespace NES
 {
 
-/// Records the execution of its pipeline with udb and passes rows through unchanged.
-/// Without a trace name, udb generates one.
+/// Records the execution of its pipeline with udb and passes rows through unchanged. traceSize is the history bound, as SIZE[KB|MB|GB].
 class UdbRecordingLogicalOperator : public ManagedByOperator
 {
 public:
-    UdbRecordingLogicalOperator(WeakLogicalOperator self, std::optional<std::string> traceName);
-    UdbRecordingLogicalOperator(WeakLogicalOperator self, LogicalOperator child, std::optional<std::string> traceName);
+    UdbRecordingLogicalOperator(WeakLogicalOperator self, std::string traceName, std::string traceSize);
+    UdbRecordingLogicalOperator(WeakLogicalOperator self, LogicalOperator child, std::string traceName, std::string traceSize);
 
-    static TypedLogicalOperator<UdbRecordingLogicalOperator> create(std::optional<std::string> traceName);
-    static TypedLogicalOperator<UdbRecordingLogicalOperator> create(LogicalOperator child, std::optional<std::string> traceName);
+    static TypedLogicalOperator<UdbRecordingLogicalOperator> create(std::string traceName, std::string traceSize);
+    static TypedLogicalOperator<UdbRecordingLogicalOperator> create(LogicalOperator child, std::string traceName, std::string traceSize);
 
-    [[nodiscard]] const std::optional<std::string>& getTraceName() const { return traceName; }
+    [[nodiscard]] const std::string& getTraceName() const { return traceName; }
+
+    [[nodiscard]] const std::string& getTraceSize() const { return traceSize; }
 
     [[nodiscard]] bool operator==(const UdbRecordingLogicalOperator& rhs) const;
 
@@ -69,7 +70,8 @@ public:
 private:
     static constexpr std::string_view NAME = "UdbRecording";
     std::optional<LogicalOperator> child;
-    std::optional<std::string> traceName;
+    std::string traceName;
+    std::string traceSize;
 
     void inferLocalSchema();
     /// Set during schema inference
@@ -83,7 +85,8 @@ namespace detail
 struct ReflectedUdbRecordingLogicalOperator
 {
     OperatorId operatorId{OperatorId::INVALID};
-    std::optional<std::string> traceName;
+    std::string traceName;
+    std::string traceSize;
 };
 }
 

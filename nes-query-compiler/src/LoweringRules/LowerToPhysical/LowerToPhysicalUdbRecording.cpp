@@ -24,6 +24,7 @@
 #include <Traits/MemoryLayoutTypeTrait.hpp>
 #include <Util/SchemaFactory.hpp>
 #include <PhysicalOperator.hpp>
+#include <UdbRecording.hpp>
 #include <UdbRecordingPhysicalOperator.hpp>
 
 namespace NES
@@ -39,7 +40,7 @@ LoweringRuleResultSubgraph LowerToPhysicalUdbRecording::apply(LogicalOperator lo
     const auto inputSchema = createPhysicalOutputSchema(udbOp->getChild()->getTraitSet());
 
     const auto wrapper = std::make_shared<PhysicalOperatorWrapper>(
-        UdbRecordingPhysicalOperator(udbOp->getTraceName()),
+        UdbRecordingPhysicalOperator(RecordingConfig{.traceName = udbOp->getTraceName(), .traceSize = udbOp->getTraceSize()}),
         inputSchema,
         outputSchema,
         memoryLayoutType,
