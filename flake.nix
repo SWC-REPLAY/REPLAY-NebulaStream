@@ -710,7 +710,8 @@
 
         systestRemoteRunner = pkgs.writeShellApplication {
           name = "nes-systest-remote";
-          runtimeInputs = [ pkgs.bash pkgs.coreutils ];
+          # util-linux: flock for prune and the namespace probe, both before the dev shell is entered
+          runtimeInputs = [ pkgs.bash pkgs.coreutils pkgs.nix pkgs.util-linux ];
           text = ''
             set -euo pipefail
             if [ ! -x ./.nix/systest-remote.sh ]; then
@@ -828,6 +829,9 @@
           llvm.lldb
           python3
           jq
+          yq-go
+          util-linux # unshare, nsenter
+          iproute2
           (bats.withLibraries (p: [ p.bats-support p.bats-assert p.bats-file ]))
         ];
 
