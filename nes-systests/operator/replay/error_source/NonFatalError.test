@@ -1,0 +1,35 @@
+# name: operator/replay/error_source/NonFatalError.test
+# description: Errors that do not end a query can be read from a source of TYPE Error, one row per error
+# groups: [ErrorSource]
+
+# Needs a worker that collects its errors: pass `-- --enable_error_source=true`, or use a topology that sets it
+# (configs/topologies/replay/single-node.yaml). Run with --sequential: a worker has one error queue and a record is
+# read once, so queries that read it at the same time split the errors.
+
+CREATE LOGICAL SOURCE readings(id UINT64 NOT NULL, value UINT64);
+CREATE PHYSICAL SOURCE FOR readings TYPE File;
+ATTACH INLINE
+1,10
+2,abc
+3,30
+4,x.y
+
+CREATE SINK readingsSink(id UINT64 NOT NULL, value UINT64) TYPE File;
+
+CREATE LOGICAL SOURCE errors(error_code UINT64 NOT NULL, message VARSIZED NOT NULL);
+CREATE PHYSICAL SOURCE FOR errors TYPE Error SET('NATIVE' AS INPUT_FORMATTER."TYPE", 2 AS "SOURCE".MAX_RECORDS);
+
+# A malformed value of a nullable field becomes NULL and the query goes on. Each one is still an error.
+SELECT id, value FROM readings INTO readingsSink;
+----
+1,10
+2,NULL
+3,30
+4,NULL
+
+# Error messages are free text and may contain the field delimiter, so the CSV sink quotes strings. The sink is written
+# into the query: the systest replaces the options of a declared sink by CSV defaults.
+SELECT error_code, message FROM errors WHERE error_code = UINT64(3002) INTO File('CSV' AS "SINK".OUTPUT_FORMAT, TRUE AS "OUTPUT_FORMATTER".QUOTE_STRINGS);
+----
+3002,"cannot format malformed string value; 'abc' is not a valid value of type unsigned long."
+3002,"cannot format malformed string value; 'x.y' is not a valid value of type unsigned long."

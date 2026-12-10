@@ -38,12 +38,14 @@ struct SingleNodeWorkerConfiguration
         std::string grpcAddressUri,
         bool enableGoogleEventTrace,
         WorkerConfiguration workerConfiguration,
-        LogLevel logLevel)
+        LogLevel logLevel,
+        bool enableErrorSource)
         : dataAddress(std::move(dataAddress))
         , grpcAddressUri(std::move(grpcAddressUri))
         , enableGoogleEventTrace(enableGoogleEventTrace)
         , workerConfiguration(std::move(workerConfiguration))
         , logLevel(logLevel)
+        , enableErrorSource(enableErrorSource)
     {
     }
 
@@ -58,6 +60,9 @@ struct SingleNodeWorkerConfiguration
 
     WorkerConfiguration workerConfiguration;
     LogLevel logLevel;
+
+    /// Enable an Error Source that logs Exceptions that happen during the worker processes runtime
+    bool enableErrorSource;
 
     static SingleNodeWorkerConfiguration fromConfig(const InstantiatedConfig& config);
 };

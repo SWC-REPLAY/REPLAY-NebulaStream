@@ -1,0 +1,30 @@
+# name: operator/replay/error_source/FatalError.test
+# description: The error that ends a query can be read from a source of TYPE Error
+# groups: [ErrorSource]
+
+# Needs a worker that collects its errors: pass `-- --enable_error_source=true`, or use a topology that sets it
+# (configs/topologies/replay/single-node.yaml). Run with --sequential: a worker has one error queue and a record is
+# read once, so queries that read it at the same time split the errors.
+
+CREATE LOGICAL SOURCE readings(id UINT64 NOT NULL, value UINT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR readings TYPE File;
+ATTACH INLINE
+1,10
+2,abc
+
+CREATE SINK readingsSink(id UINT64 NOT NULL, value UINT64 NOT NULL) TYPE File;
+
+CREATE LOGICAL SOURCE errors(error_code UINT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR errors TYPE Error SET('NATIVE' AS INPUT_FORMATTER."TYPE", 1 AS "SOURCE".MAX_RECORDS);
+
+CREATE SINK errorCodeSink(error_code UINT64 NOT NULL) TYPE File;
+
+# A malformed value of a NOT NULL field ends the query.
+SELECT id, value FROM readings INTO readingsSink;
+----
+ERROR 3002
+
+# The queue keeps the error until a query reads it, so this query may start after the failing one has ended.
+SELECT error_code FROM errors WHERE error_code = UINT64(3002) INTO errorCodeSink;
+----
+3002

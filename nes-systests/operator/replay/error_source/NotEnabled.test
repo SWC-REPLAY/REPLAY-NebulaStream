@@ -1,0 +1,14 @@
+# name: operator/replay/error_source/NotEnabled.test
+# description: Without enable_error_source a worker has no error queue and a source of TYPE Error cannot be opened
+# groups: [Sources]
+
+# Runs on workers that do NOT set enable_error_source, which is the default. So it is not in the ErrorSource group.
+
+CREATE LOGICAL SOURCE errors(error_code UINT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR errors TYPE Error SET('NATIVE' AS INPUT_FORMATTER."TYPE", 2 AS "SOURCE".MAX_RECORDS);
+
+CREATE SINK errorCodeSink(error_code UINT64 NOT NULL) TYPE File;
+
+SELECT error_code FROM errors INTO errorCodeSink;
+----
+ERROR 4002
