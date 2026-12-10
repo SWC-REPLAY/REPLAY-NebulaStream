@@ -24,6 +24,7 @@ add_source_files(nes-sources
         FileSource.cpp
         NetworkSource.cpp
         ReplaySource.cpp
+        ErrorQueue.cpp
 )
 
 # Runtime registry entries (source factory, config schema, typed config)

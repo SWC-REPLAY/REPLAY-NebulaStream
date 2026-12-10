@@ -24,6 +24,7 @@
 #include <Plans/LogicalPlan.hpp>
 #include <Runtime/NodeEngine.hpp>
 
+#include <Sources/ErrorQueue.hpp>
 #include <Util/Pointers.hpp>
 #include <CompositeStatisticListener.hpp>
 #include <ErrorHandling.hpp>
@@ -46,6 +47,8 @@ inline constexpr std::string_view SingleNodeWorkerBinaryName{"nes-single-node-wo
 class SingleNodeWorker
 {
     SharedPtr<CompositeStatisticListener> listener;
+    /// Owns the error queue; declared before nodeEngine, so that it stays registered while the engine shuts down.
+    std::optional<ErrorQueue::Registration> errorQueueRegistration;
     SharedPtr<NodeEngine> nodeEngine;
     UniquePtr<QueryCompilation::QueryCompiler> compiler;
     SingleNodeWorkerConfiguration configuration;

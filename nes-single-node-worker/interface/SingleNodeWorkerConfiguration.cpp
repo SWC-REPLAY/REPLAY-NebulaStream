@@ -83,13 +83,19 @@ const ConfigField<bool> ENABLE_GOOGLE_EVENT_TRACE{
     Identifier::parse("enable_event_trace"),
     "Enable Google Event Trace logging that generates Chrome tracing compatible JSON files for performance analysis.",
     false};
+
+const ConfigField<bool> ENABLE_ERROR_SOURCE{
+    Identifier::parse("enable_error_source"),
+    "Enable an Error Source that logs Exceptions that happen during the worker processes runtime",
+    false};
 /// NOLINTEND(bugprone-throwing-static-initialization)
 
 }
 
 Schema<QualifiedErasedConfigField, Ordered> SingleNodeWorkerConfiguration::getConfigSchema()
 {
-    return createConfigSchema(DATA_ADDRESS, GRPC_ADDRESS_URI, LOG_LEVEL, ENABLE_GOOGLE_EVENT_TRACE, WorkerConfiguration::getConfigSchema());
+    return createConfigSchema(
+        DATA_ADDRESS, GRPC_ADDRESS_URI, LOG_LEVEL, ENABLE_GOOGLE_EVENT_TRACE, ENABLE_ERROR_SOURCE, WorkerConfiguration::getConfigSchema());
 }
 
 SingleNodeWorkerConfiguration SingleNodeWorkerConfiguration::fromConfig(const InstantiatedConfig& config)
@@ -99,6 +105,7 @@ SingleNodeWorkerConfiguration SingleNodeWorkerConfiguration::fromConfig(const In
         config.get(GRPC_ADDRESS_URI),
         config.get(ENABLE_GOOGLE_EVENT_TRACE),
         WorkerConfiguration::fromConfig(config),
-        config.get(LOG_LEVEL)};
+        config.get(LOG_LEVEL),
+        config.get(ENABLE_ERROR_SOURCE)};
 }
 }
