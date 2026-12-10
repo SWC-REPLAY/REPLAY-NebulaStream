@@ -708,6 +708,20 @@
           '';
         };
 
+        systestRemoteRunner = pkgs.writeShellApplication {
+          name = "nes-systest-remote";
+          # util-linux: flock for prune and the namespace probe, both before the dev shell is entered
+          runtimeInputs = [ pkgs.bash pkgs.coreutils pkgs.nix pkgs.util-linux ];
+          text = ''
+            set -euo pipefail
+            if [ ! -x ./.nix/systest-remote.sh ]; then
+              echo "nes-systest-remote: run this command from the NebulaStream repository root" >&2
+              exit 1
+            fi
+            exec ./.nix/systest-remote.sh "$@"
+          '';
+        };
+
         clionSetupScript = pkgs.writeShellApplication {
           name = "clion-setup";
           runtimeInputs = [ pkgs.coreutils ];
@@ -815,6 +829,9 @@
           llvm.lldb
           python3
           jq
+          yq-go
+          util-linux # unshare, nsenter
+          iproute2
           (bats.withLibraries (p: [ p.bats-support p.bats-assert p.bats-file ]))
         ];
 
@@ -1024,6 +1041,11 @@
           format = {
             type = "app";
             program = "${formatRunner}/bin/nes-format";
+          };
+          systest-remote = {
+            type = "app";
+            program = "${systestRemoteRunner}/bin/nes-systest-remote";
+            meta.description = "Run systests on a topology of real worker processes, each in its own network namespace (no Docker); 'prune' deletes old run directories";
           };
         };
 

@@ -39,7 +39,7 @@ permissions:
 jobs:
   nix-build:
     name: "Nix Build"
-    timeout-minutes: 90
+    timeout-minutes: 270
     runs-on: [ ubuntu-latest ]
     steps:
       - name: Checkout repository
