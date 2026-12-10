@@ -76,6 +76,17 @@ private:
     ErrorCode errorCode;
 };
 
+/// Called at the end of `Exception(std::string, uint64_t)` with the exception under construction. It runs on whichever
+/// thread throws, so it must neither throw nor construct an Exception.
+using ExceptionObserver = void (*)(const Exception&) noexcept;
+
+/// Installs the observer of this process; nullptr removes it. While none is installed, the constructor pays one relaxed
+/// atomic load.
+/// There is one slot, because exceptions have one consumer: the error stream, whose source thread reads what the observer
+/// recorded. Installing a different observer over an installed one would silently cut that consumer off, so it is an
+/// invariant violation. Installing the same observer again is allowed: several workers of one process share it.
+void setExceptionObserver(ExceptionObserver observer) noexcept;
+
 /// helper function for formatting stacktraces
 /// currently only filters cpptrace's internal stackframes; can be extended later
 inline std::string formatStacktrace(const cpptrace::stacktrace& stacktrace, const bool color)

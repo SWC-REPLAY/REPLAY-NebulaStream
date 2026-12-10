@@ -13,6 +13,7 @@
 */
 #include <ErrorHandling.hpp>
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <exception>
@@ -56,8 +57,26 @@ constexpr bool logWithStacktrace = true;
 constexpr bool logWithStacktrace = false;
 #endif
 
+namespace
+{
+/// Trivially destructible, so it stays valid for exceptions constructed during static destruction.
+constinit std::atomic<ExceptionObserver> exceptionObserver{nullptr}; /// NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
+}
+
+void setExceptionObserver(const ExceptionObserver observer) noexcept
+{
+    /// One step that writes the new observer and returns the old one, so that two callers cannot both find the slot empty.
+    const auto previous = exceptionObserver.exchange(observer, std::memory_order_relaxed);
+    USED_IN_DEBUG const bool keepsTheInstalledObserver = previous == nullptr || observer == nullptr || previous == observer;
+    INVARIANT(keepsTheInstalledObserver, "A second exception observer would replace the one that is installed");
+}
+
 Exception::Exception(std::string message, const uint64_t code) : message(std::move(message)), errorCode(static_cast<ErrorCode>(code))
 {
+    if (const auto observer = exceptionObserver.load(std::memory_order_relaxed)) [[unlikely]]
+    {
+        observer(*this);
+    }
 }
 
 std::string& Exception::what() noexcept
