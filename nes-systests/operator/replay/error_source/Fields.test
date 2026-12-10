@@ -1,0 +1,29 @@
+# name: operator/replay/error_source/Fields.test
+# description: The fields of an error: when it was raised, in which pipeline and for which query
+# groups: [ErrorSource]
+
+# Needs a worker that collects its errors: pass `-- --enable_error_source=true`, or use a topology that sets it
+# (configs/topologies/replay/single-node.yaml). Run with --sequential: a worker has one error queue and a record is
+# read once, so queries that read it at the same time split the errors.
+
+CREATE LOGICAL SOURCE readings(id UINT64 NOT NULL, value UINT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR readings TYPE File;
+ATTACH INLINE
+1,abc
+
+CREATE SINK readingsSink(id UINT64 NOT NULL, value UINT64 NOT NULL) TYPE File;
+
+# The query and the pipeline are NULL for an error outside a query task, so their fields have to be nullable.
+CREATE LOGICAL SOURCE errors(error_code UINT64 NOT NULL, query_id VARSIZED, distributed_query_id VARSIZED, pipeline_id UINT64, ts UINT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR errors TYPE Error SET('NATIVE' AS INPUT_FORMATTER."TYPE", 1 AS "SOURCE".MAX_RECORDS);
+
+SELECT id, value FROM readings INTO readingsSink;
+----
+ERROR 3002
+
+# The error is raised inside a pipeline task of the failing query, so it carries the query and the pipeline. Their
+# values and the throw time differ per run, so they are checked by predicate. ts is unix milliseconds, i.e. after
+# 2023-11-14. The fields come in the order the query names them, not in the order of the source.
+SELECT ts > UINT64(1700000000000) AS ts_is_unix_ms, pipeline_id IS NOT NULL AS has_pipeline_id, distributed_query_id IS NOT NULL AS has_distributed_query_id, query_id IS NOT NULL AS has_query_id, error_code FROM errors WHERE error_code = UINT64(3002) INTO File('CSV' AS "SINK".OUTPUT_FORMAT);
+----
+true,true,true,true,3002

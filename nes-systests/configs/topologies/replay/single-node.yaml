@@ -1,0 +1,14 @@
+# One worker that collects its errors, for the tests of the ErrorSource group (operator/replay/error_source).
+# Run them with --sequential: the worker has one error queue and a record is read once.
+workers:
+  - host: "localhost:8080"
+    data_address: "localhost:9090"
+    max_operators: 10000
+    config:
+      enable_error_source: true
+
+allow_source_placement:
+  - "localhost:8080"
+
+allow_sink_placement:
+  - "localhost:8080"
