@@ -25,6 +25,7 @@ add_source_files(nes-sources
         NetworkSource.cpp
         ReplaySource.cpp
         ErrorQueue.cpp
+        ErrorSource.cpp
 )
 
 # Runtime registry entries (source factory, config schema, typed config)
@@ -39,3 +40,7 @@ add_registry_entry(SourceConfig Network HEADER Sources/NetworkSource.hpp)
 add_registry_entry(Source Replay HEADER Sources/ReplaySource.hpp)
 add_registry_entry(SourceConfigSchema Replay HEADER Sources/ReplaySource.hpp)
 add_registry_entry(SourceConfig Replay HEADER Sources/ReplaySource.hpp)
+
+add_registry_entry(Source Error)
+add_registry_entry(SourceConfigSchema Error)
+add_registry_entry(SourceConfig Error)

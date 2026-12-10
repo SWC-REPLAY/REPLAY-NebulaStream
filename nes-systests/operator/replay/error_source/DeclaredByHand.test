@@ -1,0 +1,33 @@
+# name: operator/replay/error_source/DeclaredByHand.test
+# description: A source of TYPE Error declared by hand reads the errors of its worker: a subset of the fields, ended by MAX_RECORDS, counted in a window
+# groups: [ErrorSource]
+
+# The worker collects its errors only with this setting; without it the source cannot be opened.
+GlobalConfiguration enable_error_source: [true]
+
+CREATE LOGICAL SOURCE readings(id UINT64 NOT NULL, value UINT64);
+CREATE PHYSICAL SOURCE FOR readings TYPE File;
+ATTACH INLINE
+1,a
+2,b
+3,c
+
+CREATE SINK readingsSink(id UINT64 NOT NULL, value UINT64) TYPE File;
+
+# Fields are matched by name and type, in any order. MAX_RECORDS ends the stream after that many errors, which also
+# closes the window. The window is a day long, so that the three errors fall into one.
+CREATE LOGICAL SOURCE errorsByHand(ts UINT64 NOT NULL, error_code UINT64 NOT NULL);
+CREATE PHYSICAL SOURCE FOR errorsByHand TYPE Error SET('NATIVE' AS INPUT_FORMATTER."TYPE", 3 AS "SOURCE".MAX_RECORDS);
+
+CREATE SINK countSink(errors UINT64 NOT NULL) TYPE File;
+
+# Each value that is not a number raises an error that does not end the query.
+SELECT id, value FROM readings INTO readingsSink;
+----
+1,NULL
+2,NULL
+3,NULL
+
+SELECT COUNT(error_code) AS errors FROM errorsByHand WHERE error_code = UINT64(3002) WINDOW TUMBLING(ts, SIZE 86400 SEC) INTO countSink;
+----
+3
