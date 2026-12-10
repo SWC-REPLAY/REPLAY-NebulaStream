@@ -19,4 +19,5 @@ add_source_files(nes-common
         Thread.cpp
         ErrorHandling.cpp
         QueryId.cpp
+        TaskContext.cpp
         Version.cpp)
